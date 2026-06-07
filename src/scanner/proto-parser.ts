@@ -112,16 +112,16 @@ export function getFields(msg: Map<number, ProtoField[]>, fieldNumber: number): 
 /**
  * Parse a field's bytes value as a nested protobuf message.
  */
-export function parseFieldMessage(field: ProtoField): Map<number, ProtoField[]> | null {
-  if (!field.bytes) return null;
+export function parseFieldMessage(field: ProtoField | undefined): Map<number, ProtoField[]> | null {
+  if (!field?.bytes) return null;
   return parseMessage(field.bytes);
 }
 
 /**
  * Parse a field's bytes value as a UTF-8 string.
  */
-export function parseFieldString(field: ProtoField): string | null {
-  if (!field.bytes) return null;
+export function parseFieldString(field: ProtoField | undefined): string | null {
+  if (!field?.bytes) return null;
   return field.bytes.toString('utf-8');
 }
 
@@ -179,8 +179,8 @@ export function parseContextStats(contextData: Buffer): ContextStats | null {
     if (!catField.bytes) continue;
     const catMsg = parseMessage(catField.bytes);
 
-    const key = parseFieldString(getField(catMsg, 1)!) ?? '';
-    const displayName = parseFieldString(getField(catMsg, 2)!) ?? '';
+    const key = parseFieldString(getField(catMsg, 1)) ?? '';
+    const displayName = parseFieldString(getField(catMsg, 2)) ?? '';
     const tokens = getField(catMsg, 3)?.varint ?? 0;
     const bytes = getField(catMsg, 4)?.varint ?? 0;
 
