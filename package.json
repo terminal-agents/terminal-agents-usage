@@ -8,6 +8,11 @@
     "terminal-agents-usage": "dist/index.js",
     "usage": "dist/index.js"
   },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "tsc",
     "dev": "tsx src/index.ts",
@@ -29,6 +34,17 @@
     "dashboard"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/terminal-agents/terminal-agents-usage.git"
+  },
+  "bugs": {
+    "url": "https://github.com/terminal-agents/terminal-agents-usage/issues"
+  },
+  "homepage": "https://github.com/terminal-agents/terminal-agents-usage#readme",
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "@types/react": "^19.2.14",
     "better-sqlite3": "^11.7.0",

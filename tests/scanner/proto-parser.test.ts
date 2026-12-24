@@ -270,27 +270,25 @@ describe('parseContextStats', () => {
     // Build categories:
     // category 1: key="system", displayName="System Prompt", tokens=5000, bytes=20000
     const cat1Inner = Buffer.concat([
-      Buffer.from([0x0a, 0x06]), Buffer.from('system'), // field 1 = "system"
-      Buffer.from([0x12, 0x0d]), Buffer.from('System Prompt'), // field 2 = "System Prompt"
+      Buffer.from([0x0a, 0x06]),
+      Buffer.from('system'), // field 1 = "system"
+      Buffer.from([0x12, 0x0d]),
+      Buffer.from('System Prompt'), // field 2 = "System Prompt"
       Buffer.from([0x18, 0x88, 0x27]), // field 3 = 5000
       Buffer.from([0x20, 0xa0, 0x9c, 0x01]), // field 4 = 20000
     ]);
-    const cat1 = Buffer.concat([
-      Buffer.from([0x1a, cat1Inner.length]),
-      cat1Inner,
-    ]);
+    const cat1 = Buffer.concat([Buffer.from([0x1a, cat1Inner.length]), cat1Inner]);
 
     // category 2: key="history", displayName="Conversation", tokens=3000, bytes=15000
     const cat2Inner = Buffer.concat([
-      Buffer.from([0x0a, 0x07]), Buffer.from('history'),
-      Buffer.from([0x12, 0x0c]), Buffer.from('Conversation'),
+      Buffer.from([0x0a, 0x07]),
+      Buffer.from('history'),
+      Buffer.from([0x12, 0x0c]),
+      Buffer.from('Conversation'),
       Buffer.from([0x18, 0xb8, 0x17]), // field 3 = 3000
       Buffer.from([0x20, 0x98, 0x75]), // field 4 = 15000
     ]);
-    const cat2 = Buffer.concat([
-      Buffer.from([0x1a, cat2Inner.length]),
-      cat2Inner,
-    ]);
+    const cat2 = Buffer.concat([Buffer.from([0x1a, cat2Inner.length]), cat2Inner]);
 
     // Inner message
     const inner = Buffer.concat([
@@ -332,10 +330,7 @@ describe('parseContextStats', () => {
       // field 1 missing → empty key
       Buffer.from([0x18, 0x0a]), // field 3 = 10
     ]);
-    const cat = Buffer.concat([
-      Buffer.from([0x1a, catInner.length]),
-      catInner,
-    ]);
+    const cat = Buffer.concat([Buffer.from([0x1a, catInner.length]), catInner]);
 
     const inner = Buffer.concat([
       Buffer.from([0x08, 0x01]), // field 1 = 1
