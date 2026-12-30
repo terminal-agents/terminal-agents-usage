@@ -2,7 +2,7 @@
 
 All notable changes to terminal-agents-usage.
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2026-12-30
 
 - Require Node.js 22 or later to match Ink.
 - Preserve Codex session metadata and running task totals across scans.
