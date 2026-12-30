@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { createRequire } from 'node:module';
+import { queryWeek } from './dashboard/queries.js';
 import { Command } from 'commander';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { watch, type FSWatcher } from 'node:fs';
@@ -15,7 +17,7 @@ import { GeminiAdapter } from './scanner/gemini.adapter.js';
 import { TodayView, WeekView, StatsView } from './ui/index.js';
 import { DashboardApp } from './ui/dashboard.js';
 import { createWebServer } from './server.js';
-import type { DailyStats, WeeklyStats, AllTimeStats } from './ui/index.js';
+import type { DailyStats, AllTimeStats } from './ui/index.js';
 
 function createScanner(): Scanner {
   const scanner = new Scanner();
@@ -122,7 +124,7 @@ const program = new Command();
 program
   .name('terminal-agents-usage')
   .description('Unified usage tracker for terminal AI coding agents')
-  .version('0.2.1');
+  .version(createRequire(import.meta.url)('../package.json').version);
 
 // ---- scan command ----
 program
@@ -200,25 +202,7 @@ program
   .action(async (options) => {
     const db = getDB({ dbPath: options.dbPath });
 
-    let query = `
-      SELECT date(timestamp) as day, agent,
-        SUM(input_tokens) as input_tokens,
-        SUM(output_tokens) as output_tokens,
-        SUM(cache_read_tokens) as cache_read,
-        SUM(cache_creation_tokens) as cache_write
-      FROM turns
-      WHERE timestamp >= date('now', '-7 days')
-    `;
-    const params: string[] = [];
-
-    if (options.agent) {
-      query += ' AND agent = ?';
-      params.push(options.agent);
-    }
-
-    query += ' GROUP BY day, agent ORDER BY day DESC, agent';
-
-    const rows = db.prepare(query).all(...params) as WeeklyStats[];
+    const rows = queryWeek(db, options.agent);
     closeDB();
 
     const { unmount } = render(React.createElement(WeekView, { stats: rows }));

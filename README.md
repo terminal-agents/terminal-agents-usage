@@ -8,6 +8,8 @@ Supported agents: **Claude Code**, **OpenAI Codex**, **OpenClaw**, **DeepCode**,
 
 ## Install
 
+Requires Node.js 22 or later. Daily usage is grouped by UTC calendar day.
+
 ```bash
 npm install -g terminal-agents-usage
 ```
@@ -98,6 +100,15 @@ usage tui
 ## Pricing
 
 Cost estimates are calculated from published API pricing (Anthropic, OpenAI, Google). Pricing data is embedded in the tool and sent to the frontend for the web dashboard.
+
+## Release
+
+Run `npm run verify` before tagging. Configure npm trusted publishing for
+`terminal-agents/terminal-agents-usage` with workflow `publish.yml` and permission
+to run `npm publish`. Push a stable `vX.Y.Z` tag matching `package.json` on main.
+CI tests Node.js 22 and 24, installs the packed CLI, and publishes the tested
+Node 24 tarball to npm before creating a GitHub Release. To retry a failed job,
+use GitHub Actions on the same tag.
 
 ## License
 

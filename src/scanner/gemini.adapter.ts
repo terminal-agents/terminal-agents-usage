@@ -87,7 +87,8 @@ export class GeminiAdapter extends BaseAdapter {
 
     for await (const line of rl) {
       lineCount++;
-      if (lineCount <= startLine) continue;
+      // The first line carries the session ID needed by appended turns.
+      if (lineCount > 1 && lineCount <= startLine) continue;
 
       const trimmed = line.trim();
       if (!trimmed) continue;
@@ -108,7 +109,7 @@ export class GeminiAdapter extends BaseAdapter {
         }
 
         // Gemini assistant messages with tokens
-        if (record.type === 'gemini' && record.tokens) {
+        if (lineCount > startLine && record.type === 'gemini' && record.tokens) {
           const sid = sessionMeta?.sessionId ?? record.sessionId ?? 'unknown';
           const turn: TurnRecord = {
             agent: this.agent,

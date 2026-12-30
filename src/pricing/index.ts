@@ -36,6 +36,7 @@ export function createPricingRegistry(entries: PricingEntry[]): PricingRegistry 
     byModel.set(entry.model, entry);
   }
 
+  const prefixes = [...byModel].sort(([a], [b]) => b.length - a.length);
   return {
     getPricing(model: string): PricingTier | null {
       // Exact match
@@ -43,7 +44,7 @@ export function createPricingRegistry(entries: PricingEntry[]): PricingRegistry 
       if (entry) return entry.tier;
 
       // Prefix match (for versioned models)
-      for (const [key, e] of byModel) {
+      for (const [key, e] of prefixes) {
         if (model.startsWith(key)) return e.tier;
       }
 

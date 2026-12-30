@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import type { ProcessedFileRecord, SessionRecord, TurnRecord } from '../src/scanner/types.js';
 import Database from 'better-sqlite3';
 import { createMemoryDB } from '../src/db.js';
 
@@ -59,7 +60,7 @@ describe('Database Schema', () => {
 
     const row = db
       .prepare('SELECT * FROM sessions WHERE session_id = ?')
-      .get('test-session-1') as any;
+      .get('test-session-1') as SessionRecord;
     expect(row.agent).toBe('claude');
     expect(row.project_name).toBe('test/project');
     expect(row.total_input_tokens).toBe(1000);
@@ -106,7 +107,7 @@ describe('Database Schema', () => {
       'msg-001',
     );
 
-    const rows = db.prepare('SELECT * FROM turns').all() as any[];
+    const rows = db.prepare('SELECT * FROM turns').all() as TurnRecord[];
     expect(rows).toHaveLength(1);
     expect(rows[0].input_tokens).toBe(100); // first value persists, second ignored
   });
@@ -120,7 +121,7 @@ describe('Database Schema', () => {
 
     const row = db
       .prepare('SELECT * FROM processed_files WHERE path = ?')
-      .get('/tmp/test.jsonl') as any;
+      .get('/tmp/test.jsonl') as ProcessedFileRecord;
     expect(row.agent).toBe('claude');
     expect(row.mtime).toBe(1234567890.0);
     expect(row.lines).toBe(42);
@@ -129,7 +130,7 @@ describe('Database Schema', () => {
     insert.run('/tmp/test.jsonl', 'claude', 9876543210.0, 100);
     const updated = db
       .prepare('SELECT * FROM processed_files WHERE path = ?')
-      .get('/tmp/test.jsonl') as any;
+      .get('/tmp/test.jsonl') as ProcessedFileRecord;
     expect(updated.lines).toBe(100);
   });
 });

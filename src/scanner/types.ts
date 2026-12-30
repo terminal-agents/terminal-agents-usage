@@ -34,6 +34,7 @@ export interface ProcessedFileRecord {
   agent: string;
   mtime: number;
   lines: number;
+  size_bytes: number | null;
 }
 
 export interface ScanResult {

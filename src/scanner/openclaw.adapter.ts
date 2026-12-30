@@ -115,7 +115,7 @@ export class OpenClawAdapter extends BaseAdapter {
 
     rl.close();
 
-    return this.buildOutput(sessions);
+    return this.buildOutput(sessions, lineCount);
   }
 
   private processStandardMessage(
@@ -172,7 +172,6 @@ export class OpenClawAdapter extends BaseAdapter {
 
     for await (const line of rl) {
       lineCount++;
-      if (lineCount <= startLine) continue;
 
       const trimmed = line.trim();
       if (!trimmed) continue;
@@ -185,7 +184,7 @@ export class OpenClawAdapter extends BaseAdapter {
           currentCwd = event.workspaceDir;
         }
 
-        if (event.type === 'model.completed') {
+        if (lineCount > startLine && event.type === 'model.completed') {
           currentModel = event.modelId;
           const usage = event.data?.usage;
           if (!usage || !currentSessionId) continue;
@@ -219,12 +218,12 @@ export class OpenClawAdapter extends BaseAdapter {
 
     rl.close();
 
-    return this.buildOutput(sessions);
+    return this.buildOutput(sessions, lineCount);
   }
 
   // ---- Helpers ----
 
-  private buildOutput(sessions: Map<string, ParsedSession>): ParseOutput {
+  private buildOutput(sessions: Map<string, ParsedSession>, lineCount: number): ParseOutput {
     const sessionRecords: SessionRecord[] = [];
     const turnRecords: TurnRecord[] = [];
 
@@ -240,7 +239,7 @@ export class OpenClawAdapter extends BaseAdapter {
       );
     }
 
-    return { sessions: sessionRecords, turns: turnRecords, lineCount: 0 };
+    return { sessions: sessionRecords, turns: turnRecords, lineCount };
   }
 
   private sessionIdFromPath(cwd: string): string {

@@ -85,6 +85,9 @@ export class CodexAdapter extends BaseAdapter {
       created_at?: string;
     } | null = null;
 
+    const basename = path.basename(filepath, '.jsonl');
+    const fallbackId =
+      basename.match(/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i)?.[1] ?? basename;
     let currentModel: string | null = null;
     let firstUserMessage: string | null = null;
 
@@ -104,7 +107,8 @@ export class CodexAdapter extends BaseAdapter {
 
     for await (const line of rl) {
       lineCount++;
-      if (lineCount <= startLine) continue;
+      // A task can span scans. Replay context and open task state from the
+      // beginning, emitting only tasks that reach the new portion of the log.
 
       const trimmed = line.trim();
       if (!trimmed) continue;
@@ -120,7 +124,7 @@ export class CodexAdapter extends BaseAdapter {
       if (event.type === 'session_meta' && event.payload) {
         const p = event.payload as Record<string, unknown>;
         sessionMeta = {
-          id: String(p.id ?? ''),
+          id: String(p.id || fallbackId),
           cwd: typeof p.cwd === 'string' ? p.cwd : undefined,
           source: typeof p.source === 'string' ? p.source : undefined,
           model_provider: typeof p.model_provider === 'string' ? p.model_provider : undefined,
@@ -163,9 +167,9 @@ export class CodexAdapter extends BaseAdapter {
             };
           }
 
-          taskTokenAccum!.input_tokens += lu.input_tokens;
-          taskTokenAccum!.output_tokens += lu.output_tokens;
-          taskTokenAccum!.cache_read_tokens += lu.cached_input_tokens;
+          taskTokenAccum!.input_tokens += lu.input_tokens ?? 0;
+          taskTokenAccum!.output_tokens += lu.output_tokens ?? 0;
+          taskTokenAccum!.cache_read_tokens += lu.cached_input_tokens ?? 0;
           continue;
         }
 
@@ -185,11 +189,11 @@ export class CodexAdapter extends BaseAdapter {
         }
 
         if (p.type === 'task_complete') {
-          if (inTask && taskTokenAccum) {
+          if (inTask && taskTokenAccum && lineCount > startLine) {
             const turnTs = taskStartedAt ?? event.timestamp;
             turns.push(
               this.makeTurn(
-                sessionMeta?.id ?? '',
+                sessionMeta?.id ?? fallbackId,
                 taskTokenAccum,
                 currentModel,
                 turnTs,
@@ -233,11 +237,11 @@ export class CodexAdapter extends BaseAdapter {
     rl.close();
 
     // Flush any remaining in-progress task (session without explicit task_complete)
-    if (inTask && taskTokenAccum) {
+    if (inTask && taskTokenAccum && lineCount > startLine) {
       const turnTs = taskStartedAt ?? sessionMeta?.created_at ?? '';
       turns.push(
         this.makeTurn(
-          sessionMeta?.id ?? '',
+          sessionMeta?.id ?? fallbackId,
           taskTokenAccum,
           currentModel,
           turnTs,
@@ -248,7 +252,7 @@ export class CodexAdapter extends BaseAdapter {
 
     // If no tasks at all but we have session_meta, create one empty-skeleton turn
     // so the session shows up (with 0 tokens). Old rollouts may lack token_count events.
-    if (turns.length === 0 && sessionMeta) {
+    if (turns.length === 0 && sessionMeta && startLine === 0) {
       turns.push({
         agent: this.agent,
         session_id: sessionMeta.id,
@@ -266,29 +270,15 @@ export class CodexAdapter extends BaseAdapter {
 
     // Build session record from turns
     const sessionRecords: SessionRecord[] = [];
-    if (sessionMeta) {
-      const projectName = this.projectNameFromCwd(sessionMeta.cwd);
+    if (turns.length) {
       sessionRecords.push(
-        this.buildSessionRecord(sessionMeta.id, turns, {
-          project_name: projectName,
+        this.buildSessionRecord(sessionMeta?.id ?? fallbackId, turns, {
+          project_name: this.projectNameFromCwd(sessionMeta?.cwd),
           title: firstUserMessage,
-          git_branch: sessionMeta.git_branch ?? null,
-          model_provider: sessionMeta.model_provider ?? 'openai',
+          git_branch: sessionMeta?.git_branch ?? null,
+          model_provider: sessionMeta?.model_provider ?? 'openai',
         }),
       );
-    } else {
-      // No session_meta at all — try to extract session id from filename
-      const basename = path.basename(filepath, '.jsonl');
-      // Format: rollout-YYYY-MM-DDTHH-MM-SS-<uuid>.jsonl
-      const parts = basename.split('-');
-      if (parts.length >= 8) {
-        const sessionId = parts.slice(7).join('-');
-        sessionRecords.push(
-          this.buildSessionRecord(sessionId, turns, {
-            model_provider: 'openai',
-          }),
-        );
-      }
     }
 
     return {

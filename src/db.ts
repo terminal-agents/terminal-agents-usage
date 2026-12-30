@@ -44,13 +44,28 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_turns_source_id
     ON turns(agent, source_id)
     WHERE source_id IS NOT NULL AND source_id != '';
 
+CREATE INDEX IF NOT EXISTS idx_turns_session ON turns(agent, session_id);
+
 CREATE TABLE IF NOT EXISTS processed_files (
     path   TEXT PRIMARY KEY,
     agent  TEXT NOT NULL,
     mtime  REAL,
-    lines  INTEGER
+    lines  INTEGER,
+    size_bytes INTEGER
 );
 `;
+
+function initializeSchema(db: Database.Database): void {
+  db.exec(SCHEMA_SQL);
+  // Older installations only stored a line cursor. Keep it for the next scan.
+  if (
+    !db
+      .prepare("SELECT 1 FROM pragma_table_info('processed_files') WHERE name = 'size_bytes'")
+      .get()
+  ) {
+    db.exec('ALTER TABLE processed_files ADD COLUMN size_bytes INTEGER');
+  }
+}
 
 let _db: Database.Database | null = null;
 
@@ -72,7 +87,7 @@ export function getDB(opts?: DBOptions): Database.Database {
   _db.pragma('synchronous = NORMAL');
   _db.pragma('foreign_keys = ON');
 
-  _db.exec(SCHEMA_SQL);
+  initializeSchema(_db);
 
   return _db;
 }
@@ -88,6 +103,6 @@ export function closeDB(): void {
 export function createMemoryDB(): Database.Database {
   const db = new Database(':memory:');
   db.pragma('journal_mode = WAL');
-  db.exec(SCHEMA_SQL);
+  initializeSchema(db);
   return db;
 }

@@ -4,7 +4,7 @@ import parser from '@typescript-eslint/parser';
 export default [
   { ignores: ['dist/', 'node_modules/', 'coverage/'] },
   {
-    files: ['src/**/*.ts', 'tests/**/*.ts'],
+    files: ['src/**/*.{ts,tsx}', 'tests/**/*.ts'],
     languageOptions: {
       parser,
       parserOptions: { ecmaVersion: 'latest', sourceType: 'module' },

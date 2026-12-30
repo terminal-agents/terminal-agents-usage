@@ -2,27 +2,43 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
     branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
-        node-version: [20, 22]
-
+        node: [22, 24]
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
         with:
-          node-version: ${{ matrix.node-version }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
           cache: npm
-
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run format:check
-      - run: npm test
-      - run: npm run build
+      - run: npm ci --registry=https://registry.npmjs.org --replace-registry-host=always
+      - run: npm run verify
+      - name: Test the packed CLI with production dependencies
+        run: |
+          archive=$(npm pack --silent)
+          prefix=$(mktemp -d)
+          npm install --prefix "$prefix" --omit=dev --no-audit --no-fund --registry=https://registry.npmjs.org "$PWD/$archive"
+          test "$("$prefix/node_modules/.bin/usage" --version)" = "$(node -p "require('./package.json').version")"
+          "$prefix/node_modules/.bin/terminal-agents-usage" stats --db-path "$prefix/test.db"
+      - uses: actions/upload-artifact@v7
+        if: matrix.node == 24 && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: npm-package
+          path: terminal-agents-usage-*.tgz
+          if-no-files-found: error
+          retention-days: 7

@@ -37,17 +37,11 @@ function formatTokens(n: number): string {
   return String(n);
 }
 
-function ColoredTokens({
-  input: inp,
-  output: out,
-}: {
-  input: number;
-  output: number;
-}) {
+function ColoredTokens({ input: inp, output: out }: { input: number; output: number }) {
   return (
     <Text>
       <Text color="cyan">in:{formatTokens(inp).padStart(8)}</Text>
-      <Text>  </Text>
+      <Text> </Text>
       <Text color="green">out:{formatTokens(out).padStart(8)}</Text>
     </Text>
   );
@@ -112,11 +106,11 @@ export function WeekView({ stats }: { stats: WeeklyStats[] }) {
         return (
           <Box key={i}>
             <Text dimColor>{row.day}</Text>
-            <Text>  </Text>
+            <Text> </Text>
             <Text color="magenta">[{row.agent}]</Text>
-            <Text>  </Text>
+            <Text> </Text>
             <ColoredTokens input={row.input_tokens} output={row.output_tokens} />
-            <Text>  </Text>
+            <Text> </Text>
             <Text dimColor>total:{formatTokens(total)}</Text>
           </Box>
         );
@@ -155,20 +149,17 @@ export function StatsView({ stats }: { stats: AllTimeStats[] }) {
                 Sessions: <Text bold>{row.total_sessions}</Text>
               </Text>
               <Text>
-                Input:{' '}
-                <Text color="cyan">{row.total_input.toLocaleString()}</Text>
-                {'  '}Output:{' '}
-                <Text color="green">{row.total_output.toLocaleString()}</Text>
-                {'  '}Total:{' '}
-                <Text bold>{total.toLocaleString()}</Text>
+                Input: <Text color="cyan">{row.total_input.toLocaleString()}</Text>
+                {'  '}Output: <Text color="green">{row.total_output.toLocaleString()}</Text>
+                {'  '}Total: <Text bold>{total.toLocaleString()}</Text>
               </Text>
               <Text dimColor>
-                Cache read: {row.total_cache_read.toLocaleString()}{' '}
-                | Cache create: {row.total_cache_create.toLocaleString()}
+                Cache read: {row.total_cache_read.toLocaleString()} | Cache create:{' '}
+                {row.total_cache_create.toLocaleString()}
               </Text>
               <Text dimColor>
-                First: {row.first_usage?.slice(0, 10) ?? 'N/A'}{' '}
-                | Last: {row.last_usage?.slice(0, 10) ?? 'N/A'}
+                First: {row.first_usage?.slice(0, 10) ?? 'N/A'} | Last:{' '}
+                {row.last_usage?.slice(0, 10) ?? 'N/A'}
               </Text>
             </Box>
           </Box>

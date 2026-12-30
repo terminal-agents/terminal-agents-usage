@@ -46,6 +46,9 @@ export const BUILTIN_PRICING: Record<string, PricingTier> = {
   'gemini-3-pro': { input: 2.0, output: 12.0, cache_write: 2.0, cache_read: 0.05 },
 };
 
+// A versioned mini model also starts with the base model's name.
+export const MODEL_PREFIXES = Object.keys(BUILTIN_PRICING).sort((a, b) => b.length - a.length);
+
 /**
  * Look up an enabled custom pricing entry.
  */
@@ -83,7 +86,7 @@ export function getPricing(model: string | null, overrides: CustomPricing): Pric
   if (BUILTIN_PRICING[model]) return BUILTIN_PRICING[model];
 
   // Prefix match (for versioned model names like "claude-sonnet-4-20250514")
-  for (const key of Object.keys(BUILTIN_PRICING)) {
+  for (const key of MODEL_PREFIXES) {
     if (model.startsWith(key)) return BUILTIN_PRICING[key];
   }
 

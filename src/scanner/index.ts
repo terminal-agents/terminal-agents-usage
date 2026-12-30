@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import type Database from 'better-sqlite3';
 import type { AgentAdapter } from './base-adapter.js';
-import type { ScanResult, ProcessedFileRecord } from './types.js';
+import type { ScanResult, ProcessedFileRecord, ParseOutput } from './types.js';
 
 export interface ScannerOptions {
   /** Specific agent to scan (omit for all) */
@@ -80,7 +80,7 @@ export class Scanner {
     const processedMap = this.getProcessedFiles(db, adapter.agent);
 
     const insertProcessed = db.prepare(
-      `INSERT OR REPLACE INTO processed_files (path, agent, mtime, lines) VALUES (?, ?, ?, ?)`,
+      `INSERT OR REPLACE INTO processed_files (path, agent, mtime, lines, size_bytes) VALUES (?, ?, ?, ?, ?)`,
     );
 
     const upsertSession = db.prepare(`
@@ -105,7 +105,40 @@ export class Scanner {
       )
     `);
 
-    // Perform the scan (non-transactional for simplicity with async parsing)
+    // An unfinished Codex task has the same source ID when its final totals arrive.
+    const updateTask = db.prepare(`
+      UPDATE turns SET input_tokens = @input_tokens, output_tokens = @output_tokens,
+        cache_read_tokens = @cache_read_tokens, cache_creation_tokens = @cache_creation_tokens,
+        model = @model, cwd = @cwd
+      WHERE agent = @agent AND source_id = @source_id
+    `);
+    const removeSkeleton = db.prepare("DELETE FROM turns WHERE agent = 'codex' AND source_id = ?");
+    const refreshSession = db.prepare(`
+      UPDATE sessions SET (
+        total_input_tokens, total_output_tokens, total_cache_read, total_cache_creation,
+        turn_count, first_timestamp, last_timestamp
+      ) = (
+        SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+          COALESCE(SUM(cache_read_tokens), 0), COALESCE(SUM(cache_creation_tokens), 0),
+          COUNT(*), COALESCE(MIN(timestamp), ''), COALESCE(MAX(timestamp), '')
+        FROM turns WHERE agent = @agent AND session_id = @session_id
+      ) WHERE agent = @agent AND session_id = @session_id
+    `);
+
+    // Commit data and its cursor together. An interrupted scan can retry this file.
+    const saveFile = db.transaction((filepath: string, stat: fs.Stats, parsed: ParseOutput) => {
+      for (const session of parsed.sessions) upsertSession.run(session);
+      for (const turn of parsed.turns) {
+        const isCodexTask = turn.agent === 'codex' && turn.source_id?.startsWith('codex-task-');
+        if (isCodexTask) removeSkeleton.run('codex-rollout-' + turn.session_id);
+        if (insertTurn.run(turn).changes) result.turnsAdded++;
+        else if (isCodexTask) updateTask.run(turn);
+      }
+      for (const session of parsed.sessions) refreshSession.run(session);
+      result.sessionsSeen += parsed.sessions.length;
+      insertProcessed.run(filepath, adapter.agent, stat.mtimeMs, parsed.lineCount, stat.size);
+    });
+
     for (const filepath of files) {
       // Strip adapter-specific prefixes for filesystem ops; keep for adapter dispatch
       let realPath = filepath;
@@ -124,41 +157,35 @@ export class Scanner {
 
       const prev = processedMap.get(filepath);
 
-      if (prev && prev.mtime === stat.mtimeMs && prev.lines === stat.size) {
+      if (prev && prev.mtime === stat.mtimeMs && prev.size_bytes === stat.size) {
         result.skippedFiles++;
         continue;
       }
 
+      // Old OpenClaw cursors were always zero and turns had no deduplication ID.
+      // Seed the new cursor without re-inserting a known unchanged file.
+      if (
+        prev?.size_bytes === null &&
+        prev.mtime === stat.mtimeMs &&
+        adapter.agent === 'openclaw'
+      ) {
+        const { lineCount } = await adapter.parseFile(filepath);
+        insertProcessed.run(filepath, adapter.agent, stat.mtimeMs, lineCount, stat.size);
+        result.skippedFiles++;
+        continue;
+      }
       if (!prev) {
         result.newFiles++;
       } else {
         result.updatedFiles++;
       }
 
-      const parseResult = prev
+      const appended = prev && (prev.size_bytes === null || stat.size >= prev.size_bytes);
+      const parsed = appended
         ? await adapter.parseNewLines(filepath, prev.lines)
         : await adapter.parseFile(filepath);
-
-      // Upsert sessions
-      for (const session of parseResult.sessions) {
-        upsertSession.run(session);
-        result.sessionsSeen++;
-      }
-
-      // Insert turns
-      for (const turn of parseResult.turns) {
-        const info = insertTurn.run(turn);
-        if (info.changes > 0) {
-          result.turnsAdded++;
-        }
-      }
-
-      // Update processed_files
-      insertProcessed.run(filepath, adapter.agent, stat.mtimeMs, parseResult.lineCount);
+      saveFile(filepath, stat, parsed);
     }
-
-    // Recompute session totals from turns (corectness after INSERT OR IGNORE)
-    this.recomputeSessionTotals(db, adapter.agent);
 
     return result;
   }
@@ -169,44 +196,12 @@ export class Scanner {
   ): Map<string, ProcessedFileRecord> {
     const map = new Map<string, ProcessedFileRecord>();
     const rows = db
-      .prepare('SELECT path, agent, mtime, lines FROM processed_files WHERE agent = ?')
+      .prepare('SELECT path, agent, mtime, lines, size_bytes FROM processed_files WHERE agent = ?')
       .all(agent) as ProcessedFileRecord[];
 
     for (const row of rows) {
       map.set(row.path, row);
     }
     return map;
-  }
-
-  private recomputeSessionTotals(db: Database.Database, agent: string): void {
-    db.exec(`
-      UPDATE sessions SET
-        total_input_tokens = COALESCE((
-          SELECT SUM(input_tokens) FROM turns
-          WHERE turns.session_id = sessions.session_id
-            AND turns.agent = '${agent}'
-        ), 0),
-        total_output_tokens = COALESCE((
-          SELECT SUM(output_tokens) FROM turns
-          WHERE turns.session_id = sessions.session_id
-            AND turns.agent = '${agent}'
-        ), 0),
-        total_cache_read = COALESCE((
-          SELECT SUM(cache_read_tokens) FROM turns
-          WHERE turns.session_id = sessions.session_id
-            AND turns.agent = '${agent}'
-        ), 0),
-        total_cache_creation = COALESCE((
-          SELECT SUM(cache_creation_tokens) FROM turns
-          WHERE turns.session_id = sessions.session_id
-            AND turns.agent = '${agent}'
-        ), 0),
-        turn_count = COALESCE((
-          SELECT COUNT(*) FROM turns
-          WHERE turns.session_id = sessions.session_id
-            AND turns.agent = '${agent}'
-        ), 0)
-      WHERE agent = '${agent}'
-    `);
   }
 }

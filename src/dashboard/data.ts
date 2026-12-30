@@ -1,4 +1,16 @@
 import type Database from 'better-sqlite3';
+import type { SessionRecord } from '../scanner/types.js';
+
+type UsageRow = {
+  day: string;
+  agent: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read: number;
+  cache_creation: number;
+  turns: number;
+};
 
 export function getWebDashboardData(db: Database.Database) {
   // All models (for filter UI)
@@ -25,7 +37,7 @@ export function getWebDashboardData(db: Database.Database) {
     .prepare(
       `
       SELECT
-        substr(timestamp, 1, 10) as day,
+        date(timestamp) as day,
         agent,
         COALESCE(model, 'unknown') as model,
         SUM(input_tokens) as input_tokens,
@@ -34,11 +46,12 @@ export function getWebDashboardData(db: Database.Database) {
         SUM(cache_creation_tokens) as cache_creation,
         COUNT(*) as turns
       FROM turns
+      WHERE date(timestamp) IS NOT NULL
       GROUP BY day, agent, model
       ORDER BY day, agent, model
     `,
     )
-    .all() as any[];
+    .all() as UsageRow[];
 
   const dailyByModel = dailyRows.map((r) => ({
     day: r.day,
@@ -56,19 +69,26 @@ export function getWebDashboardData(db: Database.Database) {
     .prepare(
       `
       SELECT
-        substr(timestamp, 1, 10) as day,
-        CAST(substr(timestamp, 12, 2) AS INTEGER) as hour,
+        date(timestamp) as day,
+        CAST(strftime('%H', timestamp) AS INTEGER) as hour,
         agent,
         COALESCE(model, 'unknown') as model,
         SUM(output_tokens) as output,
         COUNT(*) as turns
       FROM turns
-      WHERE timestamp IS NOT NULL AND length(timestamp) >= 13
+      WHERE date(timestamp) IS NOT NULL
       GROUP BY day, hour, agent, model
       ORDER BY day, hour, agent, model
     `,
     )
-    .all() as any[];
+    .all() as {
+    day: string;
+    hour: number;
+    agent: string;
+    model: string;
+    output: number;
+    turns: number;
+  }[];
 
   const hourlyByModel = hourlyRows.map((r) => ({
     day: r.day,
@@ -79,34 +99,73 @@ export function getWebDashboardData(db: Database.Database) {
     turns: r.turns || 0,
   }));
 
-  // Daily per-project from session totals (bucketed by last activity date)
-  const projectDailyRows = db
+  // Keep day, model and session identity for filtering and distinct counts.
+  // The numeric key is local to this response, so no full session IDs are exposed.
+  const dailyBySession = db
     .prepare(
       `
-      SELECT
-        substr(last_timestamp, 1, 10) as day,
-        COALESCE(project_name, 'unknown') as project,
-        SUM(total_input_tokens) as input_tokens,
-        SUM(total_output_tokens) as output_tokens,
-        SUM(total_cache_read) as cache_read,
-        SUM(total_cache_creation) as cache_creation,
-        COUNT(*) as sessions
-      FROM sessions
-      WHERE last_timestamp IS NOT NULL AND length(last_timestamp) >= 10
-      GROUP BY day, project
+      SELECT date(t.timestamp) AS day, t.agent, COALESCE(t.model, 'unknown') AS model,
+        COALESCE(s.project_name, 'unknown') AS project,
+        DENSE_RANK() OVER (ORDER BY t.agent, t.session_id) AS session_key,
+        SUM(t.input_tokens) AS input, SUM(t.output_tokens) AS output,
+        SUM(t.cache_read_tokens) AS cache_read, SUM(t.cache_creation_tokens) AS cache_creation,
+        COUNT(*) AS turns
+      FROM turns t LEFT JOIN sessions s ON t.session_id = s.session_id AND t.agent = s.agent
+      WHERE date(t.timestamp) IS NOT NULL
+      GROUP BY day, t.agent, t.session_id, t.model, project
       ORDER BY day, project
     `,
     )
-    .all() as any[];
+    .all() as {
+    day: string;
+    agent: string;
+    model: string;
+    project: string;
+    session_key: number;
+    input: number;
+    output: number;
+    cache_read: number;
+    cache_creation: number;
+    turns: number;
+  }[];
 
-  const dailyByProject = projectDailyRows.map((r) => ({
-    day: r.day,
-    project: r.project,
-    input: r.input_tokens || 0,
-    output: r.output_tokens || 0,
-    cache_read: r.cache_read || 0,
-    cache_creation: r.cache_creation || 0,
-    sessions: r.sessions || 0,
+  // Keep the existing API's one row per project per day, including unique sessions.
+  const projects = new Map<
+    string,
+    {
+      day: string;
+      project: string;
+      input: number;
+      output: number;
+      cache_read: number;
+      cache_creation: number;
+      keys: Set<number>;
+    }
+  >();
+  for (const row of dailyBySession) {
+    const key = row.day + '/' + row.project;
+    let totals = projects.get(key);
+    if (!totals) {
+      totals = {
+        day: row.day,
+        project: row.project,
+        input: 0,
+        output: 0,
+        cache_read: 0,
+        cache_creation: 0,
+        keys: new Set(),
+      };
+      projects.set(key, totals);
+    }
+    totals.input += row.input;
+    totals.output += row.output;
+    totals.cache_read += row.cache_read;
+    totals.cache_creation += row.cache_creation;
+    totals.keys.add(row.session_key);
+  }
+  const dailyByProject = Array.from(projects.values(), ({ keys, ...row }) => ({
+    ...row,
+    sessions: keys.size,
   }));
 
   // All sessions
@@ -121,7 +180,7 @@ export function getWebDashboardData(db: Database.Database) {
       ORDER BY last_timestamp DESC
     `,
     )
-    .all() as any[];
+    .all() as SessionRecord[];
 
   const sessionsAll = sessionRows.map((r) => {
     let durationMin = 0;
@@ -156,6 +215,7 @@ export function getWebDashboardData(db: Database.Database) {
     all_agents: allAgents,
     daily_by_model: dailyByModel,
     daily_by_project: dailyByProject,
+    daily_by_session: dailyBySession,
     hourly_by_model: hourlyByModel,
     sessions_all: sessionsAll,
     generated_at: new Date().toISOString().slice(0, 19).replace('T', ' '),

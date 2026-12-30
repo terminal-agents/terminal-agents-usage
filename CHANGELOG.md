@@ -2,6 +2,19 @@
 
 All notable changes to terminal-agents-usage.
 
+## [0.3.0] - Unreleased
+
+- Require Node.js 22 or later to match Ink.
+- Preserve Codex session metadata and running task totals across scans.
+- Track file sizes separately from line offsets and skip unchanged logs.
+- Use the most specific pricing prefix for versioned models.
+- Count the last seven UTC dates inclusively and split project usage by turn date.
+- Verify the production package on Node.js 22 and 24 before tagged releases.
+
+Existing databases are upgraded in place. If previous scans misattributed Codex
+usage, back up the database first. Only run `usage scan --agent codex --rebuild`
+if all original logs are still available. Rebuilding replaces that agent's history.
+
 ## [0.2.1] - 2026-05-15
 
 ### Added

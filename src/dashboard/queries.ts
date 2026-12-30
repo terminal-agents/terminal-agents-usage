@@ -47,6 +47,25 @@ export interface DashboardData {
   totalSessions: number;
 }
 
+export function queryWeek(db: Database.Database, agent?: string): WeekRow[] {
+  return db
+    .prepare(
+      `
+    SELECT date(timestamp) as day, agent,
+      SUM(input_tokens) as input_tokens,
+      SUM(output_tokens) as output_tokens,
+      SUM(cache_read_tokens) as cache_read,
+      SUM(cache_creation_tokens) as cache_write
+    FROM turns
+    WHERE date(timestamp) BETWEEN date('now', '-6 days') AND date('now')
+      AND (@agent IS NULL OR agent = @agent)
+    GROUP BY day, agent
+    ORDER BY day DESC, agent
+  `,
+    )
+    .all({ agent: agent ?? null }) as WeekRow[];
+}
+
 export function queryDashboard(db: Database.Database): DashboardData {
   const today = new Date().toISOString().slice(0, 10);
 
@@ -67,21 +86,7 @@ export function queryDashboard(db: Database.Database): DashboardData {
     )
     .all(today) as TodayRow[];
 
-  const weekRows = db
-    .prepare(
-      `
-    SELECT date(timestamp) as day, agent,
-      SUM(input_tokens) as input_tokens,
-      SUM(output_tokens) as output_tokens,
-      SUM(cache_read_tokens) as cache_read,
-      SUM(cache_creation_tokens) as cache_write
-    FROM turns
-    WHERE timestamp >= date('now', '-7 days')
-    GROUP BY day, agent
-    ORDER BY day DESC, agent
-  `,
-    )
-    .all() as WeekRow[];
+  const weekRows = queryWeek(db);
 
   const agentRows = db
     .prepare(

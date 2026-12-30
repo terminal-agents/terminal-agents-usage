@@ -1,3 +1,5 @@
+import { BUILTIN_PRICING, MODEL_PREFIXES } from '../pricing/billing.js';
+
 export function getDashboardHTML(): string {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -703,33 +705,8 @@ let projectSortCol = 'cost'; let projectSortDir = 'desc';
 let sessionSortDir = 'desc';
 let hourlyTZ = 'local';
 
-// ── Pricing (Anthropic API) ───────────────────────────────────────────────
-const PRICING = {
-  // Anthropic (official model pricing; prompt cache read=0.1x input, write=1.25x input for 5m cache)
-  'claude-opus-4-1':   { input: 15.00, output: 75.00, cache_write: 18.75, cache_read: 1.50 },
-  'claude-opus-4':     { input: 15.00, output: 75.00, cache_write: 18.75, cache_read: 1.50 },
-  'claude-sonnet-4-6': { input:  3.00, output: 15.00, cache_write:  3.75, cache_read: 0.30 },
-  'claude-sonnet-4':   { input:  3.00, output: 15.00, cache_write:  3.75, cache_read: 0.30 },
-
-  // OpenAI (official API pricing, standard short-context tier)
-  // Note: OpenAI publishes "cached input" price; we map cache_read to cached input, cache_write to input.
-  'gpt-5.5':           { input:  2.50, output: 15.00, cache_write:  2.50, cache_read: 0.25 },
-  'gpt-5.4':           { input:  1.25, output:  7.50, cache_write:  1.25, cache_read: 0.13 },
-  'gpt-5.4-mini':      { input:  0.375, output: 2.25, cache_write:  0.375, cache_read: 0.0375 },
-
-  // DeepSeek (official API pricing, per 1M tokens)
-  // cache_write maps to "cache miss input", cache_read maps to "cache hit input".
-  // Note: deepseek-v4-pro currently shows discounted rates on official pricing page.
-  'deepseek-v4-flash': { input:  0.14, output:  0.28, cache_write:  0.14, cache_read: 0.0028 },
-  'deepseek-v4-pro':   { input:  0.435, output: 0.87, cache_write:  0.435, cache_read: 0.003625 },
-
-  // Google Gemini (official API pricing, per 1M tokens, <=200K context tier)
-  // Context caching: cache_read at 0.025x input, cache_write at input rate.
-  'gemini-2.5-pro':     { input:  1.25, output: 10.00, cache_write: 1.25, cache_read: 0.03125 },
-  'gemini-2.5-flash':   { input:  0.15, output:  0.60, cache_write: 0.15, cache_read: 0.00375 },
-  'gemini-3-flash':     { input:  0.50, output:  3.00, cache_write: 0.50, cache_read: 0.0125 },
-  'gemini-3-pro':       { input:  2.00, output: 12.00, cache_write: 2.00, cache_read: 0.05 },
-};
+const PRICING = ${JSON.stringify(BUILTIN_PRICING)};
+const MODEL_PREFIXES = ${JSON.stringify(MODEL_PREFIXES)};
 
 function loadPricingConfig(overrides) {
   customModelPricing = overrides && typeof overrides === 'object' ? overrides : {};
@@ -766,7 +743,7 @@ function getPricing(model) {
   const custom = getCustomPricing(model);
   if (custom) return custom;
   if (PRICING[model]) return PRICING[model];
-  for (const key of Object.keys(PRICING))
+  for (const key of MODEL_PREFIXES)
     if (model.startsWith(key)) return PRICING[key];
   const m = model.toLowerCase();
   if (m.includes('deepseek-v4-pro')) return PRICING['deepseek-v4-pro'];
@@ -1074,25 +1051,22 @@ function getRangeBounds(range) {
   const today = new Date();
   const iso = d => d.toISOString().slice(0, 10);
   if (range === 'week') {
-    const day = today.getDay();
-    const diffToMon = day === 0 ? 6 : day - 1;
-    const mon = new Date(today); mon.setDate(today.getDate() - diffToMon);
-    const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+    const mon = new Date(today);
+    mon.setUTCDate(today.getUTCDate() - (today.getUTCDay() + 6) % 7);
+    const sun = new Date(mon);
+    sun.setUTCDate(mon.getUTCDate() + 6);
     return { start: iso(mon), end: iso(sun) };
   }
-  if (range === 'month') {
-    const start = new Date(today.getFullYear(), today.getMonth(), 1);
-    const end = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-    return { start: iso(start), end: iso(end) };
-  }
-  if (range === 'prev-month') {
-    const start = new Date(today.getFullYear(), today.getMonth() - 1, 1);
-    const end = new Date(today.getFullYear(), today.getMonth(), 0);
+  if (range === 'month' || range === 'prev-month') {
+    const month = today.getUTCMonth() - (range === 'prev-month' ? 1 : 0);
+    const start = new Date(Date.UTC(today.getUTCFullYear(), month, 1));
+    const end = new Date(Date.UTC(today.getUTCFullYear(), month + 1, 0));
     return { start: iso(start), end: iso(end) };
   }
   const days = range === '7d' ? 7 : range === '30d' ? 30 : 90;
-  const d = new Date(); d.setDate(d.getDate() - days);
-  return { start: iso(d), end: null };
+  const d = new Date(today);
+  d.setUTCDate(d.getUTCDate() - days + 1);
+  return { start: iso(d), end: iso(today) };
 }
 
 function displayRangeBounds(start, end, dailyRows) {
@@ -1309,59 +1283,42 @@ function applyFilter() {
     m.input += r.input; m.output += r.output; m.cache_read += r.cache_read; m.cache_creation += r.cache_creation; m.turns += r.turns;
   }
 
-  const filteredSessions = rawData.sessions_all.filter(s =>
-    selectedModels.has(s.model) && selectedAgents.has(s.agent) &&
-    (!start || s.last_date >= start) && (!end || s.last_date <= end)
+  const usageRows = rawData.daily_by_session.filter(r =>
+    selectedModels.has(r.model) && selectedAgents.has(r.agent) &&
+    (!start || r.day >= start) && (!end || r.day <= end)
   );
-
-  const dailyProjectMap = {};
-  for (const s of filteredSessions) {
-    const day = s.last_date;
-    if (!day) continue;
-    if (!dailyProjectMap[day]) dailyProjectMap[day] = { day, input: 0, output: 0, cache_read: 0, cache_creation: 0, cost: 0 };
-    const d = dailyProjectMap[day];
-    d.input += s.input || 0;
-    d.output += s.output || 0;
-    d.cache_read += s.cache_read || 0;
-    d.cache_creation += s.cache_creation || 0;
-    d.cost += calcCost(s.model, s.input || 0, s.output || 0, s.cache_read || 0, s.cache_creation || 0);
-  }
-  const dailyProject = Object.values(dailyProjectMap).sort((a, b) => a.day.localeCompare(b.day));
-  const dailyAgent = Object.values(dailyProjectMap).sort((a, b) => a.day.localeCompare(b.day));
-
-  for (const s of filteredSessions) { if (modelMap[s.model]) modelMap[s.model].sessions++; }
+  const sessionKeys = new Set(usageRows.map(r => r.session_key));
   const byModel = Object.values(modelMap).sort((a, b) => (b.input + b.output) - (a.input + a.output));
 
   // By agent
-  const agentMap = {};
-  for (const s of filteredSessions) {
+  const agentMap = Object.create(null);
+  for (const s of usageRows) {
     if (!agentMap[s.agent]) agentMap[s.agent] = { agent: s.agent, input: 0, output: 0, turns: 0 };
     const a = agentMap[s.agent];
     a.input += s.input || 0; a.output += s.output || 0; a.turns += s.turns || 0;
   }
   const byAgent = Object.values(agentMap).sort((a, b) => (b.input + b.output) - (a.input + a.output));
 
-  const projMap = {};
-  for (const s of filteredSessions) {
-    if (!projMap[s.project]) projMap[s.project] = { project: s.project, input: 0, output: 0, turns: 0, sessions: 0, cost: 0 };
+  const projMap = Object.create(null);
+  for (const s of usageRows) {
+    if (!projMap[s.project]) projMap[s.project] = { project: s.project, input: 0, output: 0, turns: 0, cost: 0 };
     const p = projMap[s.project];
-    p.input += s.input; p.output += s.output; p.turns += s.turns; p.sessions++;
+    p.input += s.input; p.output += s.output; p.turns += s.turns;
     p.cost += calcCost(s.model, s.input, s.output, s.cache_read, s.cache_creation);
   }
   const byProject = Object.values(projMap).sort((a, b) => (b.input + b.output) - (a.input + a.output));
 
-  const sourceForTotals = usageView === 'project' ? dailyProject : (usageView === 'agent' ? dailyAgent : dailyModel);
+  const dailyForView = dailyModel;
   const totals = {
-    sessions: filteredSessions.length,
-    turns: filteredSessions.reduce((s, it) => s + (it.turns || 0), 0),
-    input: sourceForTotals.reduce((s, d) => s + (d.input || 0), 0),
-    output: sourceForTotals.reduce((s, d) => s + (d.output || 0), 0),
-    cache_read: sourceForTotals.reduce((s, d) => s + (d.cache_read || 0), 0),
-    cache_creation: sourceForTotals.reduce((s, d) => s + (d.cache_creation || 0), 0),
-    cost: sourceForTotals.reduce((s, d) => s + (d.cost || 0), 0),
+    sessions: sessionKeys.size,
+    turns: usageRows.reduce((s, it) => s + (it.turns || 0), 0),
+    input: dailyForView.reduce((s, d) => s + (d.input || 0), 0),
+    output: dailyForView.reduce((s, d) => s + (d.output || 0), 0),
+    cache_read: dailyForView.reduce((s, d) => s + (d.cache_read || 0), 0),
+    cache_creation: dailyForView.reduce((s, d) => s + (d.cache_creation || 0), 0),
+    cost: dailyForView.reduce((s, d) => s + (d.cost || 0), 0),
   };
 
-  const dailyForView = usageView === 'project' ? dailyProject : (usageView === 'agent' ? dailyAgent : dailyModel);
   displayRangeBounds(start, end, dailyForView);
   document.getElementById('daily-chart-title').textContent = t('chartTitle') + ' \\u2014 ' + rangeLabel(selectedRange);
   document.getElementById('daily-day-count').textContent = dailyForView.length + ' ' + t('days') + (currentLang === 'en' && dailyForView.length === 1 ? '' : (currentLang === 'en' ? 's' : ''));
@@ -1369,18 +1326,18 @@ function applyFilter() {
 
   renderStats(totals);
   const stackedSeries = usageView === 'project'
-    ? buildProjectStackedSeries(filteredSessions, dailyForView)
+    ? buildProjectStackedSeries(usageRows, dailyForView)
     : usageView === 'agent'
-      ? buildAgentStackedSeries(filteredSessions, dailyForView)
+      ? buildAgentStackedSeries(usageRows, dailyForView)
       : buildModelStackedSeries(filteredDaily, dailyForView);
   renderDailyChart(dailyForView, stackedSeries);
   renderAgentChart(byAgent);
   if (usageView === 'project') renderProjectPie(byProject);
   else if (usageView === 'agent') renderAgentPie(byAgent);
   else renderModelChart(byModel);
-  if (usageView === 'project') renderProjectUsageMatrix(filteredSessions, dailyForView);
-  else if (usageView === 'agent') renderAgentUsageMatrix(filteredSessions, dailyForView);
-  else renderUsageMatrix(filteredDaily, filteredSessions, dailyForView);
+  if (usageView === 'project') renderProjectUsageMatrix(usageRows, dailyForView);
+  else if (usageView === 'agent') renderAgentUsageMatrix(usageRows, dailyForView);
+  else renderUsageMatrix(filteredDaily, dailyForView);
 }
 
 function buildModelStackedSeries(filteredDaily, dailyRows) {
@@ -1423,10 +1380,10 @@ function buildModelStackedSeries(filteredDaily, dailyRows) {
   }));
 }
 
-function buildProjectStackedSeries(filteredSessions, dailyRows) {
+function buildProjectStackedSeries(usageRows, dailyRows) {
   const days = dailyRows.map(d => d.day);
   const totalByProject = {};
-  for (const s of filteredSessions) {
+  for (const s of usageRows) {
     totalByProject[s.project] = (totalByProject[s.project] || 0) + (s.input || 0) + (s.output || 0);
   }
   const topKeys = Object.entries(totalByProject)
@@ -1446,8 +1403,8 @@ function buildProjectStackedSeries(filteredSessions, dailyRows) {
     }
   }
 
-  for (const s of filteredSessions) {
-    const day = s.last_date;
+  for (const s of usageRows) {
+    const day = s.day;
     if (!day) continue;
     const key = topKeys.includes(s.project) ? s.project : '__other__';
     if (!tokenMap[key] || !(day in tokenMap[key])) continue;
@@ -1465,10 +1422,10 @@ function buildProjectStackedSeries(filteredSessions, dailyRows) {
   }));
 }
 
-function buildAgentStackedSeries(filteredSessions, dailyRows) {
+function buildAgentStackedSeries(usageRows, dailyRows) {
   const days = dailyRows.map(d => d.day);
   const totalByAgent = {};
-  for (const s of filteredSessions) {
+  for (const s of usageRows) {
     totalByAgent[s.agent] = (totalByAgent[s.agent] || 0) + (s.input || 0) + (s.output || 0);
   }
   const topKeys = Object.entries(totalByAgent)
@@ -1486,8 +1443,8 @@ function buildAgentStackedSeries(filteredSessions, dailyRows) {
       costMap[k][day] = 0;
     }
   }
-  for (const s of filteredSessions) {
-    const day = s.last_date;
+  for (const s of usageRows) {
+    const day = s.day;
     if (!day) continue;
     const key = topKeys.includes(s.agent) ? s.agent : '__other__';
     if (!tokenMap[key] || !(day in tokenMap[key])) continue;
@@ -1647,7 +1604,7 @@ function sparkline(values, color) {
     '</svg>';
 }
 
-function renderUsageMatrix(filteredDaily, filteredSessions, dailyTotals) {
+function renderUsageMatrix(filteredDaily, dailyTotals) {
   const daySet = new Set(dailyTotals.map(d => d.day));
   const days = [...daySet].sort();
   const modelMap = {};
@@ -1659,15 +1616,10 @@ function renderUsageMatrix(filteredDaily, filteredSessions, dailyTotals) {
     const cost = calcCost(r.model, r.input, r.output, r.cache_read, r.cache_creation);
     row.total += tokens;
     row.cost += cost;
-    row.days[r.day] = {
-      tokens,
-      cost,
-      turns: r.turns,
-    };
-  }
-
-  for (const s of filteredSessions) {
-    if (modelMap[s.model]) modelMap[s.model].agent = modelMap[s.model].agent || s.agent;
+    if (!row.days[r.day]) row.days[r.day] = { tokens: 0, cost: 0, turns: 0 };
+    row.days[r.day].tokens += tokens;
+    row.days[r.day].cost += cost;
+    row.days[r.day].turns += r.turns;
   }
 
   const rows = Object.values(modelMap).sort((a, b) => b.total - a.total);
@@ -1711,13 +1663,13 @@ function renderUsageMatrix(filteredDaily, filteredSessions, dailyTotals) {
   }).join('');
 }
 
-function renderProjectUsageMatrix(filteredSessions, dailyTotals) {
+function renderProjectUsageMatrix(usageRows, dailyTotals) {
   const daySet = new Set(dailyTotals.map(d => d.day));
   const days = [...daySet].sort();
   const projectMap = {};
 
-  for (const s of filteredSessions) {
-    const day = s.last_date;
+  for (const s of usageRows) {
+    const day = s.day;
     if (!day) continue;
     if (!projectMap[s.project]) projectMap[s.project] = { project: s.project, total: 0, cost: 0, days: {} };
     const row = projectMap[s.project];
@@ -1771,12 +1723,12 @@ function renderProjectUsageMatrix(filteredSessions, dailyTotals) {
   }).join('');
 }
 
-function renderAgentUsageMatrix(filteredSessions, dailyTotals) {
+function renderAgentUsageMatrix(usageRows, dailyTotals) {
   const daySet = new Set(dailyTotals.map(d => d.day));
   const days = [...daySet].sort();
   const agentMap = {};
-  for (const s of filteredSessions) {
-    const day = s.last_date;
+  for (const s of usageRows) {
+    const day = s.day;
     if (!day) continue;
     if (!agentMap[s.agent]) agentMap[s.agent] = { agent: s.agent, total: 0, cost: 0, days: {} };
     const row = agentMap[s.agent];

@@ -2,11 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Box, Text, useInput, useApp } from 'ink';
 import type Database from 'better-sqlite3';
 import { queryDashboard } from '../dashboard/queries.js';
-import type {
-  DashboardData,
-  WeekRow,
-  AgentRow,
-} from '../dashboard/queries.js';
+import type { DashboardData, WeekRow, AgentRow } from '../dashboard/queries.js';
 
 function fmt(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -96,14 +92,11 @@ export function DashboardApp({ db, onScan }: Props): React.ReactElement {
           <Text bold color="cyan">
             ⚡ Terminal Agents Usage
           </Text>
-          {scanning && (
-            <Text color="yellow">  (scanning...)</Text>
-          )}
+          {scanning && <Text color="yellow"> (scanning...)</Text>}
         </Box>
         <Text dimColor>
-          {data.totalSessions.toLocaleString()} sessions |{' '}
-          {fmt(data.totalTokens)} tokens | refreshed{' '}
-          {lastRefresh.toLocaleTimeString()}
+          {data.totalSessions.toLocaleString()} sessions | {fmt(data.totalTokens)} tokens |
+          refreshed {lastRefresh.toLocaleTimeString()}
         </Text>
       </Box>
 
@@ -115,24 +108,20 @@ export function DashboardApp({ db, onScan }: Props): React.ReactElement {
         >
           [1] Overview
         </Text>
-        <Text>  </Text>
-        <Text
-          bold={selectedTab === 'models'}
-          color={selectedTab === 'models' ? 'cyan' : 'gray'}
-        >
+        <Text> </Text>
+        <Text bold={selectedTab === 'models'} color={selectedTab === 'models' ? 'cyan' : 'gray'}>
           [2] Models
         </Text>
-        <Text>  </Text>
-        <Text
-          bold={selectedTab === 'week'}
-          color={selectedTab === 'week' ? 'cyan' : 'gray'}
-        >
+        <Text> </Text>
+        <Text bold={selectedTab === 'week'} color={selectedTab === 'week' ? 'cyan' : 'gray'}>
           [3] Weekly
         </Text>
       </Box>
 
       <Box>
-        <Text dimColor>━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</Text>
+        <Text dimColor>
+          ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+        </Text>
       </Box>
 
       {/* Tab Content */}
@@ -141,12 +130,10 @@ export function DashboardApp({ db, onScan }: Props): React.ReactElement {
       {selectedTab === 'week' && <WeekTab data={data} />}
 
       <Box marginTop={1}>
-        <Text dimColor>
-          ──────────────────────────────────────────────────────────────────────
-        </Text>
+        <Text dimColor>──────────────────────────────────────────────────────────────────────</Text>
       </Box>
       <Text dimColor>
-        [1-3] tabs · [←→/tab] switch · [s] scan · [r] refresh · [q/ctrl+c] quit  · auto-refresh 30s
+        [1-3] tabs · [←→/tab] switch · [s] scan · [r] refresh · [q/ctrl+c] quit · auto-refresh 30s
       </Text>
     </Box>
   );
@@ -159,25 +146,31 @@ function OverviewTab({ data }: { data: DashboardData }) {
     <Box flexDirection="column">
       {/* Agent summary */}
       <Box flexDirection="column" marginBottom={1}>
-        <Text bold underline>Agent Summary</Text>
-        <Text>{' '}</Text>
-        {data.agents.length === 0 && <Text dimColor>  No data</Text>}
+        <Text bold underline>
+          Agent Summary
+        </Text>
+        <Text> </Text>
+        {data.agents.length === 0 && <Text dimColor> No data</Text>}
         {[...data.agents]
-          .sort((a, b) => (b.input_tokens + b.output_tokens) - (a.input_tokens + a.output_tokens))
+          .sort((a, b) => b.input_tokens + b.output_tokens - (a.input_tokens + a.output_tokens))
           .map((row) => (
-            <AgentBar key={row.agent} row={row} maxTokens={Math.max(...data.agents.map(a => a.input_tokens + a.output_tokens))} />
+            <AgentBar
+              key={row.agent}
+              row={row}
+              maxTokens={Math.max(...data.agents.map((a) => a.input_tokens + a.output_tokens))}
+            />
           ))}
       </Box>
 
       {/* Today detail */}
       <Box flexDirection="column">
-        <Text bold underline>Today</Text>
-        {data.today.length === 0 && <Text dimColor>  No activity today</Text>}
+        <Text bold underline>
+          Today
+        </Text>
+        {data.today.length === 0 && <Text dimColor> No activity today</Text>}
         {data.today.map((row, i) => (
           <Box key={i} paddingLeft={2}>
-            <Text color={agentColor(row.agent)}>
-              [{row.agent}]
-            </Text>
+            <Text color={agentColor(row.agent)}>[{row.agent}]</Text>
             <Text> </Text>
             <Text>{row.model || 'unknown'}</Text>
             <Text dimColor>
@@ -198,14 +191,14 @@ function AgentBar({ row, maxTokens }: { row: AgentRow; maxTokens: number }) {
         <Text bold color={agentColor(row.agent)}>
           {row.agent.padEnd(10)}
         </Text>
-        <Text>
-          {bar(total, maxTokens)}
-        </Text>
+        <Text>{bar(total, maxTokens)}</Text>
         <Text> {fmt(total)}</Text>
       </Box>
       <Box paddingLeft={10}>
         <Text dimColor>
-          {String(row.sessions).padStart(5)} sessions | in:{fmt(row.input_tokens).padStart(6)} out:{fmt(row.output_tokens).padStart(6)} | cache:{fmt(row.cache_read).padStart(6)} read / {fmt(row.cache_write).padStart(6)} write
+          {String(row.sessions).padStart(5)} sessions | in:{fmt(row.input_tokens).padStart(6)} out:
+          {fmt(row.output_tokens).padStart(6)} | cache:{fmt(row.cache_read).padStart(6)} read /{' '}
+          {fmt(row.cache_write).padStart(6)} write
         </Text>
       </Box>
     </Box>
@@ -215,19 +208,19 @@ function AgentBar({ row, maxTokens }: { row: AgentRow; maxTokens: number }) {
 // ---- Models Tab ----
 
 function ModelsTab({ data }: { data: DashboardData }) {
-  const maxVal = Math.max(...data.models.map(m => m.input_tokens + m.output_tokens), 1);
+  const maxVal = Math.max(...data.models.map((m) => m.input_tokens + m.output_tokens), 1);
 
   return (
     <Box flexDirection="column">
-      <Text bold underline>Top Models (all-time)</Text>
-      {data.models.length === 0 && <Text dimColor>  No data</Text>}
+      <Text bold underline>
+        Top Models (all-time)
+      </Text>
+      {data.models.length === 0 && <Text dimColor> No data</Text>}
       {data.models.map((row, i) => {
         const total = row.input_tokens + row.output_tokens;
         return (
           <Box key={i} paddingLeft={2}>
-            <Text color={agentColor(row.agent)}>
-              [{row.agent}]
-            </Text>
+            <Text color={agentColor(row.agent)}>[{row.agent}]</Text>
             <Text> {row.model.padEnd(30)}</Text>
             <Text dimColor>{bar(total, maxVal)}</Text>
             <Text> {fmt(total)}</Text>
@@ -253,12 +246,14 @@ function WeekTab({ data }: { data: DashboardData }) {
     entry.agents.push(row);
   }
   const days = [...byDay.values()];
-  const maxVal = Math.max(...days.map(d => d.total), 1);
+  const maxVal = Math.max(...days.map((d) => d.total), 1);
 
   return (
     <Box flexDirection="column">
-      <Text bold underline>Last 7 Days</Text>
-      {days.length === 0 && <Text dimColor>  No data</Text>}
+      <Text bold underline>
+        Last 7 Days
+      </Text>
+      {days.length === 0 && <Text dimColor> No data</Text>}
       {days.map((d) => (
         <Box key={d.day} paddingLeft={2} flexDirection="column">
           <Box>
@@ -268,11 +263,10 @@ function WeekTab({ data }: { data: DashboardData }) {
           </Box>
           {d.agents.map((a) => (
             <Box key={a.agent} paddingLeft={12}>
-              <Text color={agentColor(a.agent)}>
-                [{a.agent}]
-              </Text>
+              <Text color={agentColor(a.agent)}>[{a.agent}]</Text>
               <Text dimColor>
-                {' '}in:{fmt(a.input_tokens)} out:{fmt(a.output_tokens)}
+                {' '}
+                in:{fmt(a.input_tokens)} out:{fmt(a.output_tokens)}
               </Text>
             </Box>
           ))}
